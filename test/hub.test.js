@@ -81,6 +81,10 @@ test('a typed address works without mDNS; an address no PIN opens is reported', 
   });
   t.after(() => world.stop());
   assert.equal(world.fake.discoveredDevices.length, 1);
+  // Search right away: the locked plug refused a code less than 30 s ago.
+  const early = await world.fake.action('search', {});
+  assert.match(early.data.message.en, /Trying the PIN codes, one every 30 seconds per plug/);
+  world.clock.now += HUB_TIMINGS.pinRetryMs;
   const ack = await world.fake.action('search', {});
   assert.equal(ack.success, true);
   assert.match(ack.data.message.en, /1 plug\(s\), 1 answering: Living room\./);
@@ -292,4 +296,61 @@ test('new PIN codes saved during a search are not lost', async (t) => {
   await running;
   assert.equal(world.fake.discoveredDevices.length, 1);
   assert.equal(world.hub.noPin.size, 0);
+});
+
+test('one PIN code per plug and per search, with a delay after a refusal', async (t) => {
+  const first = await fake({ mac: '00:00:5E:00:53:01', pin: '111111' });
+  const second = await fake({ mac: '00:00:5E:00:53:02', pin: '333333', name: 'Hall' });
+  const world = await createWorld({
+    devices: [first, second],
+    config: { language: 'en', pins: '111111, 222222, 333333' },
+  });
+  t.after(() => world.stop());
+  const refusals = (plug) =>
+    plug.requests.filter((request) => request.action === 'Login').length / 2 -
+    (deviceOf(world, plug) ? 1 : 0);
+  // First search: the first plug opens with the first code, the second
+  // refuses it and is left alone.
+  assert.equal(world.fake.discoveredDevices.length, 1);
+  assert.equal(refusals(second), 1);
+  // Before the delay: nothing more is tried.
+  world.clock.now += 5000;
+  await world.hub.tick();
+  assert.equal(refusals(second), 1);
+  // After it: one more code (refused), then the right one.
+  world.clock.now += HUB_TIMINGS.pinRetryMs;
+  await world.hub.tick();
+  assert.equal(refusals(second), 2);
+  assert.equal(world.fake.discoveredDevices.length, 1);
+  world.clock.now += HUB_TIMINGS.pinRetryMs;
+  await world.hub.tick();
+  assert.equal(world.fake.discoveredDevices.length, 2);
+  assert.equal(refusals(second), 2);
+  // The code that opened it is remembered: a new search uses it at once.
+  const logins = second.requests.length;
+  await world.hub.discover({ retryPins: true });
+  assert.equal(second.requests.filter((r, i) => i >= logins && r.action === 'Login').length, 0);
+});
+
+test('a plug that took the address of another one is not driven in its place', async (t) => {
+  const lamp = await fake({ mac: '00:00:5E:00:53:01', name: 'Lamp' });
+  const world = await createWorld({ devices: [lamp] });
+  t.after(() => world.stop());
+  await addAll(world);
+  const device = deviceOf(world, lamp);
+  const port = lamp.port;
+  await lamp.stop();
+  // Another plug, same PIN, now answers at the lamp's address.
+  const heater = await fake({ mac: '00:00:5E:00:53:07', name: 'Heater', on: false, port });
+  t.after(() => heater.stop());
+  // The first try may fall on the dead connection of the lamp; the second
+  // reaches the heater, which logs in with the same PIN but is not the lamp.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const ack = await world.fake.setValue(device, featureOf(device, 'socket'), 1);
+    assert.equal(ack.success, false);
+    assert.match(ack.error.en, /does not answer/);
+  }
+  assert.ok(heater.requests.some((request) => request.action === 'GetDeviceSettings'));
+  assert.equal(heater.on, false);
+  assert.equal(world.hub.rescanWanted, true);
 });

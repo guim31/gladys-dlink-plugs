@@ -46,6 +46,11 @@ Ajustes:
 
 - **Códigos PIN de los enchufes**: un campo secreto, que nunca se vuelve a
   mostrar. Para añadir un enchufe, introduzca de nuevo todos los códigos.
+  Para que ningún enchufe bloquee sus conexiones tras códigos erróneos, cada
+  enchufe recibe un código cada vez, con 30 segundos de intervalo tras un
+  rechazo: con varios códigos, encontrar todos los enchufes puede tardar unos
+  minutos. El código que abrió un enchufe se recuerda (hasta que se reinicia
+  la integración) y se prueba primero.
 - **Direcciones IP de los enchufes**: opcional, separadas por comas; `:port`
   solo si el enchufe no escucha en el puerto 80.
 - **Intervalo de actualización**: frecuencia de lectura de cada enchufe

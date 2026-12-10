@@ -45,7 +45,12 @@ l'intégration lit ce que propose chaque prise dans sa propre liste de modules.
 Réglages :
 
 - **Codes PIN des prises** : un champ secret, jamais réaffiché. Pour ajouter
-  une prise, saisissez de nouveau tous les codes.
+  une prise, saisissez de nouveau tous les codes. Pour qu'aucune prise ne
+  bloque ses connexions après de mauvais codes, chaque prise reçoit un code à
+  la fois, à 30 secondes d'intervalle après un refus : avec plusieurs codes,
+  trouver toutes les prises peut prendre quelques minutes. Le code qui a
+  ouvert une prise est retenu (jusqu'au redémarrage de l'intégration) et
+  essayé en premier.
 - **Adresses IP des prises** : facultatif, séparées par des virgules ; `:port`
   seulement si la prise n'écoute pas sur le port 80.
 - **Intervalle de rafraîchissement** : fréquence de lecture de chaque prise

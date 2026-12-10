@@ -46,7 +46,12 @@ liest aus der Modulliste jeder Steckdose, was sie bietet.
 Einstellungen:
 
 - **PIN-Codes der Steckdosen**: ein geheimes Feld, das nie wieder angezeigt
-  wird. Um eine Steckdose hinzuzufügen, gib alle Codes erneut ein.
+  wird. Um eine Steckdose hinzuzufügen, gib alle Codes erneut ein. Damit
+  keine Steckdose nach falschen Codes ihre Anmeldung sperrt, bekommt jede
+  Steckdose einen Code nach dem anderen, nach einer Ablehnung im Abstand von
+  30 Sekunden: Mit mehreren Codes kann es einige Minuten dauern, bis alle
+  Steckdosen gefunden sind. Der Code, der eine Steckdose geöffnet hat, wird
+  gemerkt (bis zum Neustart der Integration) und zuerst versucht.
 - **IP-Adressen der Steckdosen**: optional, durch Kommas getrennt; `:port` nur,
   wenn die Steckdose nicht auf Port 80 lauscht.
 - **Aktualisierungsintervall**: wie oft jede hinzugefügte Steckdose gelesen

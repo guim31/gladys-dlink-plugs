@@ -96,7 +96,7 @@ export function failureOf(err) {
   if (err instanceof ActionFailure) {
     return err;
   }
-  if (err?.code === 'unreachable') {
+  if (err?.code === 'unreachable' || err?.code === 'moved') {
     return new ActionFailure(ACTION_TEXT.unreachable);
   }
   if (err?.code === 'auth') {
@@ -110,6 +110,7 @@ const MAX_LISTED = 8;
 // The pieces of the Search report, one table per language.
 export const SEARCH_TEXT = {
   en: {
+    pending: (list) => `Trying the PIN codes, one every 30 seconds per plug: ${list}.`,
     count: (total, reachable) => `${total} plug(s), ${reachable} answering:`,
     unreachable: 'not answering',
     noPin: (list) => `No PIN code matches: ${list}.`,
@@ -121,6 +122,7 @@ export const SEARCH_TEXT = {
     ignored: (list) => `Ignored addresses: ${list}.`,
   },
   fr: {
+    pending: (list) => `Essai des codes PIN, un toutes les 30 secondes par prise : ${list}.`,
     count: (total, reachable) => `${total} prise(s), ${reachable} répond(ent) :`,
     unreachable: 'ne répond pas',
     noPin: (list) => `Aucun code PIN ne correspond : ${list}.`,
@@ -133,6 +135,7 @@ export const SEARCH_TEXT = {
     ignored: (list) => `Adresses ignorées : ${list}.`,
   },
   de: {
+    pending: (list) => `PIN-Codes werden getestet, einer alle 30 Sekunden pro Steckdose: ${list}.`,
     count: (total, reachable) => `${total} Steckdose(n), ${reachable} antworten:`,
     unreachable: 'antwortet nicht',
     noPin: (list) => `Kein PIN-Code passt: ${list}.`,
@@ -145,6 +148,7 @@ export const SEARCH_TEXT = {
     ignored: (list) => `Ignorierte Adressen: ${list}.`,
   },
   es: {
+    pending: (list) => `Probando los códigos PIN, uno cada 30 segundos por enchufe: ${list}.`,
     count: (total, reachable) => `${total} enchufe(s), ${reachable} responde(n):`,
     unreachable: 'no responde',
     noPin: (list) => `Ningún código PIN coincide: ${list}.`,
@@ -164,7 +168,7 @@ const list = (items) =>
 /**
  * The Search report, in the four languages. Throws when nothing usable was
  * found (red in Gladys), resolves the report otherwise (green).
- * @param {{ devices: Array<{ name, address, reachable }>, noPin: string[],
+ * @param {{ devices: Array<{ name, address, reachable }>, noPin: string[], pinPending: string[],
  *   unsupported: string[], unidentified: string[], scan: 'ok'|'unavailable'|'busy',
  *   invalidHosts: string[], pins: number }} summary
  */
@@ -187,6 +191,9 @@ export function searchMessage(summary) {
     if (summary.noPin.length > 0) {
       parts.push(text.noPin(list(summary.noPin)));
     }
+    if (summary.pinPending?.length > 0) {
+      parts.push(text.pending(list(summary.pinPending)));
+    }
     if (summary.unsupported.length > 0) {
       parts.push(text.unsupported(list(summary.unsupported)));
     }
@@ -203,7 +210,7 @@ export function searchMessage(summary) {
     }
     message[lang] = parts.join(' ');
   }
-  if (summary.devices.length === 0) {
+  if (summary.devices.length === 0 && !(summary.pinPending?.length > 0)) {
     throw new ActionFailure(message);
   }
   return message;

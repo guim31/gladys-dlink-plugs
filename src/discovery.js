@@ -11,19 +11,14 @@
 
 import { parseMdnsTxt } from '@gladysassistant/integration-sdk';
 import { DEFAULT_PORT } from './config.js';
+import { macOf } from './hnap/client.js';
 
 export const SCAN_TIMEOUT_SECONDS = 5;
 export const MDNS_SERVICE = '_dhnap._tcp';
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-/** `00:00:5e:00:53:01` -> `00005e005301`; null when not a MAC. */
-export function normalizeMac(raw) {
-  const hex = String(raw ?? '')
-    .toLowerCase()
-    .replace(/[^0-9a-f]/g, '');
-  return hex.length === 12 && hex !== '000000000000' ? hex : null;
-}
+export const normalizeMac = macOf;
 
 /**
  * Devices announced on the network: `[{ host, port, mac, model }]`.

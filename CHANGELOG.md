@@ -22,6 +22,9 @@ the notes of the version's GitHub Release.
 - Features: on/off for every plug; power (W), energy (kWh) and plug
   temperature (°C) for the models that measure them (DSP-W215).
 - Refresh interval from 10 seconds to 5 minutes (30 seconds by default).
+- Wrong PIN codes are never tried in a burst: one code per plug at a time,
+  30 seconds apart after a refusal; the code that opened a plug is tried
+  first.
 - Dashboard widget "D-Link plugs": state and power of every plug, All off
   button.
 - Scene triggers "A D-Link plug stops answering" and "A D-Link plug answers

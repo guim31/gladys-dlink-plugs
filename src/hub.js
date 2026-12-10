@@ -33,6 +33,10 @@ export const HUB_TIMINGS = {
   rescanMs: 10 * 60 * 1000,
   // Until a search has succeeded, search again this often.
   retrySearchMs: 60 * 1000,
+  // After a plug refuses a PIN code, wait this long before trying the next
+  // one: one PIN per plug and per search, never a burst of wrong codes that
+  // could make a plug lock its logins.
+  pinRetryMs: 30 * 1000,
   // An unchanged state is published again this often (Gladys shows "no
   // recent value" past 48 hours).
   heartbeatMs: 6 * 60 * 60 * 1000,
@@ -75,6 +79,13 @@ export class PlugHub {
     // One client per address, so requests to a plug share one session and
     // one queue (discovery, clock and commands alike).
     this.clients = new Map();
+    // PIN trials per address: { refused: Set, nextAt, generation }.
+    this.pinTries = new Map();
+    // The PIN that opened a plug, by MAC address (RAM only): tried first,
+    // wherever the plug shows up.
+    this.pinByMac = new Map();
+    // A plug answered at the address of another one: search again.
+    this.rescanWanted = false;
     this.pending = null;
     this.pendingRetry = false;
     this.timer = null;
@@ -173,50 +184,102 @@ export class PlugHub {
     }
   }
 
-  #client(host, port, pin) {
+  /** The shared client of an address, for the PIN that opened it. */
+  #client(host, port, pin, expectedMac = null) {
     const key = `${host}:${port}`;
     let client = this.clients.get(key);
     if (!client || client.pin !== pin) {
-      client = new HnapClient({ host, port, pin, now: this.now, timeoutMs: this.requestTimeoutMs });
+      client = new HnapClient({
+        host,
+        port,
+        pin,
+        now: this.now,
+        timeoutMs: this.requestTimeoutMs,
+      });
       this.clients.set(key, client);
     }
+    client.expectedMac = expectedMac ?? client.expectedMac;
     return client;
   }
 
-  /** Finds the PIN that opens the plug at `entry`, then reads its identity. */
+  /**
+   * Opens the plug at `entry` and reads its identity. One PIN at most per
+   * call: the remembered one (it worked last time), else the next one not
+   * refused yet, and after a refusal nothing more on this address for
+   * `pinRetryMs`. With several codes, a plug is found over a few searches.
+   */
   async #identify(entry, retryPins) {
     const key = `${entry.host}:${entry.port}`;
-    if (!retryPins && this.noPin.has(key)) {
+    const generation = this.generation;
+    let tries = this.pinTries.get(key);
+    if (!tries || tries.generation !== generation) {
+      tries = { refused: new Set(), nextAt: 0, generation };
+      this.pinTries.set(key, tries);
+    }
+    if (this.noPin.has(key)) {
+      if (!retryPins) {
+        return { entry, error: 'noPin' };
+      }
+      // Search clicked: go through the codes again, still one at a time.
+      this.noPin.delete(key);
+      tries.refused.clear();
+    }
+    const known = entry.id ? this.records.get(entry.id) : undefined;
+    const mac = entry.mac ?? known?.mac ?? null;
+    const remembered = (mac && this.pinByMac.get(mac)) || known?.pin;
+    const candidates = this.config.pins.filter((pin) => !tries.refused.has(pin));
+    if (remembered && candidates.includes(remembered)) {
+      candidates.splice(candidates.indexOf(remembered), 1);
+      candidates.unshift(remembered);
+    }
+    if (candidates.length === 0) {
+      this.noPin.add(key);
       return { entry, error: 'noPin' };
     }
-    const generation = this.generation;
-    const known = entry.id ? this.records.get(entry.id) : undefined;
-    const pins = [...this.config.pins];
-    if (known?.pin && pins.includes(known.pin)) {
-      // The PIN that worked last time first: one login instead of many.
-      pins.splice(pins.indexOf(known.pin), 1);
-      pins.unshift(known.pin);
+    if (this.now() < tries.nextAt) {
+      return { entry, error: 'pinPending' };
     }
-    for (const pin of pins) {
-      const client = this.#client(entry.host, entry.port, pin);
-      try {
-        if (!client.session) {
-          await client.login();
-        }
-        const info = await client.getInfo();
-        this.noPin.delete(key);
-        return { entry, pin, client, info };
-      } catch (err) {
-        if (err.code !== 'auth') {
-          this.log.debug(`${addressOf(entry)}: ${err.message}`);
-          return { entry, error: err.code === 'unsupported' ? 'unsupported' : 'unreachable' };
-        }
+    const [pin] = candidates;
+    const shared = this.clients.get(key);
+    // A trial runs on its own client: a wrong code never replaces the
+    // session the address already has.
+    const client =
+      shared?.pin === pin
+        ? shared
+        : new HnapClient({
+            host: entry.host,
+            port: entry.port,
+            pin,
+            now: this.now,
+            timeoutMs: this.requestTimeoutMs,
+          });
+    try {
+      if (!client.session) {
+        await client.login();
       }
+      const info = await client.getInfo();
+      this.clients.set(key, client);
+      const opened = normalizeMac(info.mac) ?? mac;
+      if (opened) {
+        this.pinByMac.set(opened, pin);
+      }
+      this.pinTries.delete(key);
+      return { entry, pin, client, info };
+    } catch (err) {
+      if (err.code === 'auth') {
+        if (generation === this.generation) {
+          tries.refused.add(pin);
+          tries.nextAt = this.now() + this.timings.pinRetryMs;
+          if (candidates.length === 1) {
+            this.noPin.add(key);
+            return { entry, error: 'noPin' };
+          }
+        }
+        return { entry, error: 'pinPending' };
+      }
+      this.log.debug(`${addressOf(entry)}: ${err.message}`);
+      return { entry, error: err.code === 'unsupported' ? 'unsupported' : 'unreachable' };
     }
-    if (generation === this.generation) {
-      this.noPin.add(key);
-    }
-    return { entry, error: 'noPin' };
   }
 
   async #discover(retryPins) {
@@ -247,6 +310,7 @@ export class PlugHub {
     const summary = {
       devices: [],
       noPin: [],
+      pinPending: [],
       unsupported: [],
       unidentified: [],
       scan,
@@ -310,6 +374,8 @@ export class PlugHub {
         }
         if (error === 'noPin') {
           summary.noPin.push(addressOf(entry));
+        } else if (error === 'pinPending') {
+          summary.pinPending.push(addressOf(entry));
         } else if (error === 'unsupported') {
           summary.unsupported.push(addressOf(entry));
         } else if (!entry.id) {
@@ -484,7 +550,7 @@ export class PlugHub {
     if (!record.pin || !this.config.pins.includes(record.pin)) {
       return null;
     }
-    record.client = this.#client(record.host, record.port, record.pin);
+    record.client = this.#client(record.host, record.port, record.pin, record.mac);
     return record.client;
   }
 
@@ -505,6 +571,13 @@ export class PlugHub {
     if (!info) {
       return { client: null, error };
     }
+    const mac = normalizeMac(info.mac);
+    const expected = record.mac ?? (FALLBACK_ID.test(record.id) ? null : record.id);
+    if (mac && expected && mac !== expected) {
+      // Another plug holds this address now (DHCP after a power cut).
+      this.rescanWanted = true;
+      return { client: null, error: 'unreachable' };
+    }
     Object.assign(record, {
       pin,
       mac: normalizeMac(info.mac) ?? record.mac,
@@ -524,6 +597,9 @@ export class PlugHub {
     try {
       record.on = await client.getState();
     } catch (err) {
+      if (err.code === 'moved') {
+        this.rescanWanted = true;
+      }
       this.#failed(record, err.message);
       return false;
     }
@@ -648,6 +724,17 @@ export class PlugHub {
     if (this.config.pins.length === 0) {
       return;
     }
+    // A plug answered at another one's address, or PIN codes remain to try
+    // on a plug once its delay is over: search again now.
+    const pinDue = [...this.pinTries.entries()].some(
+      ([key, tries]) =>
+        tries.refused.size > 0 && !this.noPin.has(key) && this.now() >= tries.nextAt,
+    );
+    if (this.rescanWanted || pinDue) {
+      this.rescanWanted = false;
+      await this.discover().catch((err) => this.log.debug(`Search failed: ${err.message}`));
+      return;
+    }
     // No search has succeeded yet (Gladys refused the publication).
     if (this.lastSummary === null) {
       if (this.now() - this.lastScan >= this.timings.retrySearchMs) {
@@ -679,6 +766,9 @@ export class PlugHub {
     try {
       await client.setState(on);
     } catch (err) {
+      if (err.code === 'moved') {
+        this.rescanWanted = true;
+      }
       this.log.warn(`${this.displayName(record)}: command not applied (${err.message})`);
       throw failureOf(err);
     }

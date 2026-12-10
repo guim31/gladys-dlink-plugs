@@ -22,12 +22,20 @@ import { blocksOf, elements, envelope, HNAP_NS, textOf, textsOf } from './xml.js
 import { DEFAULT_PORT } from '../config.js';
 
 export const USERNAME = 'admin';
+
+/** `00:00:5E:00:53:01` -> `00005e005301`; null when not a MAC. */
+export function macOf(raw) {
+  const hex = String(raw ?? '')
+    .toLowerCase()
+    .replace(/[^0-9a-f]/g, '');
+  return hex.length === 12 && hex !== '000000000000' ? hex : null;
+}
 export const REQUEST_TIMEOUT_MS = 6000;
 
 export class HnapError extends Error {
   /**
    * @param {string} message
-   * @param {'unreachable'|'auth'|'unsupported'|'failed'|'session'} code
+   * @param {'unreachable'|'auth'|'unsupported'|'failed'|'session'|'moved'} code
    */
   constructor(message, code) {
     super(message);
@@ -70,7 +78,18 @@ export class HnapClient {
    * @param {() => number} [options.now] clock, for the HNAP_AUTH timestamps
    * @param {number} [options.timeoutMs]
    */
-  constructor({ host, port = DEFAULT_PORT, pin, now, timeoutMs = REQUEST_TIMEOUT_MS }) {
+  constructor({
+    host,
+    port = DEFAULT_PORT,
+    pin,
+    now,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    expectedMac = null,
+  }) {
+    // When set (12 hex digits), every login checks that the plug answering
+    // at this address is still that one: after a power cut, DHCP may give
+    // the address to another plug, maybe with the same PIN.
+    this.expectedMac = expectedMac;
     this.host = host;
     this.port = port;
     this.pin = String(pin ?? '');
@@ -174,6 +193,18 @@ export class HnapClient {
           : `login failed on ${this.host} (HTTP ${second.status})`,
         refused ? 'auth' : 'failed',
       );
+    }
+    if (this.expectedMac) {
+      const check = await this.#post(
+        'GetDeviceSettings',
+        envelope('GetDeviceSettings'),
+        this.#signed('GetDeviceSettings'),
+      );
+      const mac = macOf(textOf(check.text, 'DeviceMacId'));
+      if (check.status === 200 && mac && mac !== this.expectedMac) {
+        this.session = null;
+        throw new HnapError(`another plug answers at ${this.host}`, 'moved');
+      }
     }
   }
 

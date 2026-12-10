@@ -44,7 +44,11 @@ each plug offers from its own module list.
 Settings:
 
 - **PIN codes of the plugs**: a secret field, never shown again. To add a
-  plug, type all the codes again.
+  plug, type all the codes again. So that no plug locks its logins after
+  wrong codes, each plug gets one code at a time, 30 seconds apart after a
+  refusal: with several codes, finding every plug can take a few minutes.
+  The code that opened a plug is remembered (until the integration
+  restarts) and tried first.
 - **IP addresses of the plugs**: optional, separated by commas; `:port` only
   if the plug does not listen on port 80.
 - **Refresh interval**: how often each added plug is read (10 s, 30 s, 1 min,

@@ -24,7 +24,7 @@ export function fake(options) {
 export async function allFakes() {
   return [
     await fake({ model: 'DSP-W215', mac: '00:00:5E:00:53:01', name: 'Living room' }),
-    await fake({ model: 'DSP-W110', mac: '00:00:5E:00:53:02', name: 'DSP-W110', pin: '654321' }),
+    await fake({ model: 'DSP-W110', mac: '00:00:5E:00:53:02', name: 'DSP-W110' }),
   ];
 }
 

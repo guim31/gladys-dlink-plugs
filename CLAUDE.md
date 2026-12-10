@@ -282,9 +282,15 @@ horodatage + SOAPAction) horodatage`. Utilisateur toujours `admin`. Le test `cli
   `GetModuleSOAPActions` (ModuleID 0), repli sur le modèle (W215) si la prise ne la connaît pas.
 - **Identité** : `DeviceMacId` de `GetDeviceSettings` (fixture réelle), sinon le `mac` du TXT mDNS, sinon
   `ip-<adresse>-<port>` (un appareil créé avec cet identifiant le garde). Ne jamais changer ce schéma.
-- **PIN** : un seul champ `secret` (`pins`), plusieurs codes ; le hub essaie chaque code sur chaque adresse
-  (celui qui a marché d'abord) et mémorise en RAM les adresses qu'aucun code n'ouvre, pour ne pas les réessayer à
-  chaque recherche automatique (seulement sur « Rechercher » ou un changement de configuration).
+- **PIN** : un seul champ `secret` (`pins`), plusieurs codes. Contre le blocage d'une prise après de mauvais codes :
+  **un seul code essayé par adresse et par recherche**, puis `pinRetryMs` (30 s) avant le suivant ; l'horloge relance
+  une recherche quand un essai est dû. Le code qui a ouvert une prise est retenu par adresse MAC (RAM) et essayé en
+  premier. Les adresses qu'aucun code n'ouvre (`noPin`) ne sont réessayées que sur « Rechercher » ou un changement de
+  configuration (`generation`), toujours un code à la fois. Les essais se font sur un client jetable : un mauvais
+  code ne remplace jamais la session partagée de l'adresse.
+- **Échange d'adresses** : chaque client d'un appareil connu porte `expectedMac` ; après chaque connexion il relit
+  `DeviceMacId` et lève `moved` si une autre prise répond à l'adresse (DHCP après coupure, même PIN possible) : le
+  hub traite comme injoignable et relance une recherche. `#open` refuse aussi de lier un appareil à une autre MAC.
 - **mDNS** : `_dhnap._tcp`, TXT `mac`, `model_number`, `mydlink=true` (ioBroker.mydlink). On écarte les modèles qui
   ne commencent pas par `DSP-` (capteurs, sirènes DCH-*), et un appareil sans `GetSocketSettings`.
 - **Hors champ** : DSP-W115/W118 à micrologiciel récent (protocole WebSocket, `_dcp._tcp`) : le `Login` HNAP y répond
