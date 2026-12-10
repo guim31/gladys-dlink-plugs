@@ -354,3 +354,85 @@ test('a plug that took the address of another one is not driven in its place', a
   assert.equal(heater.on, false);
   assert.equal(world.hub.rescanWanted, true);
 });
+
+test('two plugs that swapped their addresses are each found again', async (t) => {
+  const [lamp, heater] = await allFakes();
+  const world = await createWorld({ devices: [lamp, heater] });
+  t.after(() => world.stop());
+  await addAll(world);
+  const lampDevice = deviceOf(world, lamp);
+  const [lampPort, heaterPort] = [lamp.port, heater.port];
+  await Promise.all([lamp.stop(), heater.stop()]);
+  // After a power cut, DHCP gives each plug the address of the other.
+  lamp.requestedPort = heaterPort;
+  heater.requestedPort = lampPort;
+  await lamp.start();
+  await heater.start();
+  world.fake.scanResults.mdns = [lamp.mdnsRecord(), heater.mdnsRecord()];
+  for (let beat = 0; beat < 4; beat += 1) {
+    world.clock.now += HUB_TIMINGS.retrySearchMs;
+    await world.hub.tick();
+  }
+  const port = (plug) => deviceOf(world, plug).params.find((param) => param.name === 'PORT').value;
+  assert.equal(port(lamp), String(heaterPort));
+  assert.equal(port(heater), String(lampPort));
+  lamp.on = true;
+  heater.on = true;
+  const ack = await world.fake.setValue(lampDevice, featureOf(lampDevice, 'socket'), 0);
+  assert.equal(ack.success, true);
+  assert.equal(lamp.on, false);
+  assert.equal(heater.on, true);
+});
+
+test('a plug gone for good never lends its address to another one', async (t) => {
+  const [lamp, heater] = await allFakes();
+  const world = await createWorld({ devices: [lamp, heater] });
+  t.after(() => world.stop());
+  await addAll(world);
+  const lampDevice = deviceOf(world, lamp);
+  const lampPort = lamp.port;
+  await Promise.all([lamp.stop(), heater.stop()]);
+  // The lamp is unplugged; the heater gets its address.
+  heater.requestedPort = lampPort;
+  await heater.start();
+  world.fake.scanResults.mdns = [heater.mdnsRecord()];
+  // The first search may fall on the dead connection of the lamp.
+  await world.hub.discover({ retryPins: true });
+  await world.hub.discover({ retryPins: true });
+  const heaterDevice = deviceOf(world, heater);
+  assert.equal(heaterDevice.params.find((param) => param.name === 'PORT').value, String(lampPort));
+  heater.on = false;
+  for (let beat = 0; beat < 3; beat += 1) {
+    world.clock.now += POLL_MS;
+    await world.hub.tick();
+    const ack = await world.fake.setValue(lampDevice, featureOf(lampDevice, 'socket'), 1);
+    assert.equal(ack.success, false);
+    assert.equal(heater.on, false);
+  }
+  // The heater itself is still driven.
+  const ack = await world.fake.setValue(heaterDevice, featureOf(heaterDevice, 'socket'), 1);
+  assert.equal(ack.success, true);
+  assert.equal(heater.on, true);
+});
+
+test('a plug that refused a code then went away does not make the hub search in a loop', async (t) => {
+  const plug = await fake({ mac: '00:00:5E:00:53:02', pin: '333333' });
+  const world = await createWorld({
+    devices: [plug],
+    config: { language: 'en', pins: '111111, 333333' },
+  });
+  t.after(() => world.stop());
+  await plug.stop();
+  world.fake.scanResults.mdns = [];
+  let scans = 0;
+  const scan = world.gladys.scanNetwork.bind(world.gladys);
+  world.gladys.scanNetwork = (...args) => {
+    scans += 1;
+    return scan(...args);
+  };
+  for (let beat = 0; beat < 20; beat += 1) {
+    world.clock.now += HUB_TIMINGS.tickMs + HUB_TIMINGS.pinRetryMs;
+    await world.hub.tick();
+  }
+  assert.ok(scans <= 2, `${scans} searches`);
+});

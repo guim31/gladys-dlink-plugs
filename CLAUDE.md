@@ -290,7 +290,7 @@ horodatage + SOAPAction) horodatage`. Utilisateur toujours `admin`. Le test `cli
   code ne remplace jamais la session partagée de l'adresse.
 - **Échange d'adresses** : chaque client d'un appareil connu porte `expectedMac` ; après chaque connexion il relit
   `DeviceMacId` et lève `moved` si une autre prise répond à l'adresse (DHCP après coupure, même PIN possible) : le
-  hub traite comme injoignable et relance une recherche. `#open` refuse aussi de lier un appareil à une autre MAC.
+  hub traite comme injoignable et relance une recherche (une par minute au plus). `#open` refuse aussi de lier un appareil à une autre MAC. Un client partagé est lié à la MAC de la prise qu'il a ouverte : un appareil qui attend une autre MAC reçoit son propre client (jamais la session de l'autre prise), et la recherche, sur `moved`, rouvre l'adresse avec un client neuf pour lire qui y répond (sinon deux prises qui échangent leurs adresses ne sont jamais retrouvées). Un essai de PIN en attente ne relance la recherche que si l'adresse répond encore (`waiting`).
 - **mDNS** : `_dhnap._tcp`, TXT `mac`, `model_number`, `mydlink=true` (ioBroker.mydlink). On écarte les modèles qui
   ne commencent pas par `DSP-` (capteurs, sirènes DCH-*), et un appareil sans `GetSocketSettings`.
 - **Hors champ** : DSP-W115/W118 à micrologiciel récent (protocole WebSocket, `_dcp._tcp`) : le `Login` HNAP y répond

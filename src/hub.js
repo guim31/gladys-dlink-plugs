@@ -130,6 +130,7 @@ export class PlugHub {
     this.config = config;
     this.generation += 1;
     this.noPin.clear();
+    this.pinTries.clear();
     await this.discover({ retryPins: true });
   }
 
@@ -184,10 +185,31 @@ export class PlugHub {
     }
   }
 
-  /** The shared client of an address, for the PIN that opened it. */
+  /**
+   * The shared client of an address, for the PIN that opened it. A record
+   * that expects another plug than the one the shared client was opened on
+   * (a plug gone, its address now given to another one) gets a client of its
+   * own: it never rides on the session of the other plug, and its next login
+   * fails with `moved`.
+   */
   #client(host, port, pin, expectedMac = null) {
     const key = `${host}:${port}`;
     let client = this.clients.get(key);
+    if (
+      client?.pin === pin &&
+      client.expectedMac &&
+      expectedMac &&
+      client.expectedMac !== expectedMac
+    ) {
+      return new HnapClient({
+        host,
+        port,
+        pin,
+        now: this.now,
+        timeoutMs: this.requestTimeoutMs,
+        expectedMac,
+      });
+    }
     if (!client || client.pin !== pin) {
       client = new HnapClient({
         host,
@@ -198,7 +220,7 @@ export class PlugHub {
       });
       this.clients.set(key, client);
     }
-    client.expectedMac = expectedMac ?? client.expectedMac;
+    client.expectedMac ??= expectedMac;
     return client;
   }
 
@@ -213,7 +235,7 @@ export class PlugHub {
     const generation = this.generation;
     let tries = this.pinTries.get(key);
     if (!tries || tries.generation !== generation) {
-      tries = { refused: new Set(), nextAt: 0, generation };
+      tries = { refused: new Set(), nextAt: 0, waiting: false, generation };
       this.pinTries.set(key, tries);
     }
     if (this.noPin.has(key)) {
@@ -241,25 +263,39 @@ export class PlugHub {
     }
     const [pin] = candidates;
     const shared = this.clients.get(key);
+    const trial = () =>
+      new HnapClient({
+        host: entry.host,
+        port: entry.port,
+        pin,
+        now: this.now,
+        timeoutMs: this.requestTimeoutMs,
+      });
     // A trial runs on its own client: a wrong code never replaces the
     // session the address already has.
-    const client =
-      shared?.pin === pin
-        ? shared
-        : new HnapClient({
-            host: entry.host,
-            port: entry.port,
-            pin,
-            now: this.now,
-            timeoutMs: this.requestTimeoutMs,
-          });
+    let client = shared?.pin === pin ? shared : trial();
     try {
-      if (!client.session) {
+      let info;
+      try {
+        if (!client.session) {
+          await client.login();
+        }
+        info = await client.getInfo();
+      } catch (err) {
+        if (err.code !== 'moved') {
+          throw err;
+        }
+        // The shared client expects the plug that had this address; another
+        // one answers now (the PIN was accepted): read who it is.
+        this.clients.delete(key);
+        client = trial();
         await client.login();
+        info = await client.getInfo();
       }
-      const info = await client.getInfo();
-      this.clients.set(key, client);
       const opened = normalizeMac(info.mac) ?? mac;
+      // From now on every login of this client checks it is still this plug.
+      client.expectedMac = normalizeMac(info.mac) ?? client.expectedMac;
+      this.clients.set(key, client);
       if (opened) {
         this.pinByMac.set(opened, pin);
       }
@@ -270,6 +306,7 @@ export class PlugHub {
         if (generation === this.generation) {
           tries.refused.add(pin);
           tries.nextAt = this.now() + this.timings.pinRetryMs;
+          tries.waiting = true;
           if (candidates.length === 1) {
             this.noPin.add(key);
             return { entry, error: 'noPin' };
@@ -277,6 +314,8 @@ export class PlugHub {
         }
         return { entry, error: 'pinPending' };
       }
+      // Gone: the next codes wait for a later search, not for the clock.
+      tries.waiting = false;
       this.log.debug(`${addressOf(entry)}: ${err.message}`);
       return { entry, error: err.code === 'unsupported' ? 'unsupported' : 'unreachable' };
     }
@@ -325,6 +364,12 @@ export class PlugHub {
       const results = await mapLimit([...candidates.values()], CONCURRENCY, (entry) =>
         this.#identify(entry, retryPins),
       );
+      // Trials of addresses no longer listed are dropped: nothing to retry.
+      for (const key of this.pinTries.keys()) {
+        if (!candidates.has(key)) {
+          this.pinTries.delete(key);
+        }
+      }
       const seen = new Set();
       // Answers first, and among them the address a plug already has: a plug
       // typed by name and announced by IP does not flip between the two.
@@ -727,10 +772,12 @@ export class PlugHub {
     // A plug answered at another one's address, or PIN codes remain to try
     // on a plug once its delay is over: search again now.
     const pinDue = [...this.pinTries.entries()].some(
-      ([key, tries]) =>
-        tries.refused.size > 0 && !this.noPin.has(key) && this.now() >= tries.nextAt,
+      ([key, tries]) => tries.waiting && !this.noPin.has(key) && this.now() >= tries.nextAt,
     );
-    if (this.rescanWanted || pinDue) {
+    // A plug at another one's address: search again, at most once a
+    // minute (a plug gone for good keeps failing its readings).
+    const moved = this.rescanWanted && this.now() - this.lastScan >= this.timings.retrySearchMs;
+    if (moved || pinDue) {
       this.rescanWanted = false;
       await this.discover().catch((err) => this.log.debug(`Search failed: ${err.message}`));
       return;
