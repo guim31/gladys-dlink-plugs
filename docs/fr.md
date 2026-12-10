@@ -123,7 +123,7 @@ lave-linge qui termine) passe par la condition habituelle sur l'appareil.
 - **« Ne répond pas »** : la prise est débranchée, hors de portée du Wi-Fi ou
   a changé d'adresse IP ; l'intégration la recherche de nouveau toutes les 10
   minutes. Une adresse fixe dans la box l'évite.
-- Logs : réglez `LOG_LEVEL=debug` sur l'intégration pour voir chaque requête.
+- Logs : réglez `LOG_LEVEL=debug` sur l'intégration pour voir la cause de chaque requête en échec.
 
 ## Limites
 

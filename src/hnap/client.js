@@ -148,18 +148,32 @@ export class HnapClient {
     }
     const { privateKey, loginPassword } = loginKeys({ challenge, publicKey, pin: this.pin });
     this.session = { privateKey, cookie };
-    const second = await this.#post(
-      'Login',
-      envelope(
+    let second;
+    try {
+      second = await this.#post(
         'Login',
-        `${elements({ Action: 'login', Username: USERNAME, LoginPassword: loginPassword })}<Captcha/>`,
-      ),
-      this.#signed('Login'),
-    );
+        envelope(
+          'Login',
+          `${elements({ Action: 'login', Username: USERNAME, LoginPassword: loginPassword })}<Captcha/>`,
+        ),
+        this.#signed('Login'),
+      );
+    } catch (err) {
+      this.session = null;
+      throw err;
+    }
     const result = textOf(second.text, 'LoginResult');
     if (second.status !== 200 || String(result).toLowerCase() !== 'success') {
       this.session = null;
-      throw new HnapError(`login refused by ${this.host} (wrong PIN?)`, 'auth');
+      // Only an explicit refusal means a wrong PIN; anything else is a plug
+      // in trouble, not a reason to give up its address.
+      const refused = second.status === 200 && result !== null;
+      throw new HnapError(
+        refused
+          ? `login refused by ${this.host} (wrong PIN?)`
+          : `login failed on ${this.host} (HTTP ${second.status})`,
+        refused ? 'auth' : 'failed',
+      );
     }
   }
 
@@ -241,7 +255,9 @@ export class HnapClient {
       actions = /W215/i.test(model ?? '')
         ? new Set(['GetCurrentPowerConsumption', 'GetPMWarningThreshold', 'GetCurrentTemperature'])
         : new Set();
-      actions.add('GetSocketSettings');
+      if (/^DSP-/i.test(model ?? '')) {
+        actions.add('GetSocketSettings');
+      }
     }
     // A mydlink sensor or siren answers HNAP too, without a socket.
     info.socket = actions.has('GetSocketSettings');

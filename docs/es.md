@@ -122,8 +122,8 @@ lavadora que termina) usa la condición habitual sobre el dispositivo.
 - **«No responde»**: el enchufe está desenchufado, fuera del alcance del Wi-Fi
   o tiene una nueva dirección IP; la integración lo vuelve a buscar cada 10
   minutos. Una dirección fija en el router lo evita.
-- Registros: configure `LOG_LEVEL=debug` en la integración para ver cada
-  petición.
+- Registros: configure `LOG_LEVEL=debug` en la integración para ver la causa de
+  cada petición fallida.
 
 ## Límites
 

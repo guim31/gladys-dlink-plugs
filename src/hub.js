@@ -69,6 +69,14 @@ export class PlugHub {
     // Addresses no PIN code opens, skipped by the automatic searches until
     // the configuration changes (no PIN tried again and again).
     this.noPin = new Set();
+    // Bumped by every configuration change: a search started before it does
+    // not mark addresses as locked with the old PIN codes.
+    this.generation = 0;
+    // One client per address, so requests to a plug share one session and
+    // one queue (discovery, clock and commands alike).
+    this.clients = new Map();
+    this.pending = null;
+    this.pendingRetry = false;
     this.timer = null;
     this.ticking = null;
     this.discovering = null;
@@ -109,6 +117,7 @@ export class PlugHub {
 
   async reconfigure(config) {
     this.config = config;
+    this.generation += 1;
     this.noPin.clear();
     await this.discover({ retryPins: true });
   }
@@ -124,16 +133,28 @@ export class PlugHub {
 
   /** Search, identify, publish; one search at a time. Resolves the summary. */
   async discover({ retryPins = false } = {}) {
-    if (!this.discovering) {
-      this.discovering = this.#discover(retryPins)
-        .catch((err) => {
-          this.connectionKey = null;
-          throw err;
-        })
-        .finally(() => {
-          this.discovering = null;
+    if (this.discovering) {
+      // A search is running, maybe with an older configuration: one more
+      // after it, so a new PIN or a Search click is never lost.
+      this.pendingRetry ||= retryPins;
+      this.pending ??= this.discovering
+        .catch(() => {})
+        .then(() => {
+          const retry = this.pendingRetry;
+          this.pending = null;
+          this.pendingRetry = false;
+          return this.discover({ retryPins: retry });
         });
+      return this.pending;
     }
+    this.discovering = this.#discover(retryPins)
+      .catch((err) => {
+        this.connectionKey = null;
+        throw err;
+      })
+      .finally(() => {
+        this.discovering = null;
+      });
     return this.discovering;
   }
 
@@ -153,7 +174,13 @@ export class PlugHub {
   }
 
   #client(host, port, pin) {
-    return new HnapClient({ host, port, pin, now: this.now, timeoutMs: this.requestTimeoutMs });
+    const key = `${host}:${port}`;
+    let client = this.clients.get(key);
+    if (!client || client.pin !== pin) {
+      client = new HnapClient({ host, port, pin, now: this.now, timeoutMs: this.requestTimeoutMs });
+      this.clients.set(key, client);
+    }
+    return client;
   }
 
   /** Finds the PIN that opens the plug at `entry`, then reads its identity. */
@@ -162,6 +189,7 @@ export class PlugHub {
     if (!retryPins && this.noPin.has(key)) {
       return { entry, error: 'noPin' };
     }
+    const generation = this.generation;
     const known = entry.id ? this.records.get(entry.id) : undefined;
     const pins = [...this.config.pins];
     if (known?.pin && pins.includes(known.pin)) {
@@ -172,7 +200,9 @@ export class PlugHub {
     for (const pin of pins) {
       const client = this.#client(entry.host, entry.port, pin);
       try {
-        await client.login();
+        if (!client.session) {
+          await client.login();
+        }
         const info = await client.getInfo();
         this.noPin.delete(key);
         return { entry, pin, client, info };
@@ -183,7 +213,9 @@ export class PlugHub {
         }
       }
     }
-    this.noPin.add(key);
+    if (generation === this.generation) {
+      this.noPin.add(key);
+    }
     return { entry, error: 'noPin' };
   }
 
@@ -230,7 +262,19 @@ export class PlugHub {
         this.#identify(entry, retryPins),
       );
       const seen = new Set();
-      for (const { value } of results) {
+      // Answers first, and among them the address a plug already has: a plug
+      // typed by name and announced by IP does not flip between the two.
+      const rank = ({ entry, info }) => {
+        if (!info) {
+          return 2;
+        }
+        const current = [...this.records.values()].some(
+          (record) => record.host === entry.host && record.port === entry.port,
+        );
+        return current ? 0 : 1;
+      };
+      const outcomes = results.map(({ value }) => value).sort((a, b) => rank(a) - rank(b));
+      for (const value of outcomes) {
         const { entry, info, pin, client, error } = value;
         if (info && !info.socket) {
           summary.unsupported.push(addressOf(entry));
@@ -242,7 +286,9 @@ export class PlugHub {
             (record) =>
               FALLBACK_ID.test(record.id) &&
               record.host === entry.host &&
-              record.port === entry.port,
+              record.port === entry.port &&
+              // Another plug that took the address is not that device.
+              (!mac || record.mac === mac),
           );
           const id = atAddress?.id ?? mac ?? addressId(entry);
           if (seen.has(id)) {
@@ -438,17 +484,41 @@ export class PlugHub {
     if (!record.pin || !this.config.pins.includes(record.pin)) {
       return null;
     }
-    record.client ??= this.#client(record.host, record.port, record.pin);
+    record.client = this.#client(record.host, record.port, record.pin);
     return record.client;
+  }
+
+  /**
+   * The client of a record; a plug known from Gladys but not opened yet
+   * (down when the integration started, or its PIN changed) is opened now.
+   * @returns {Promise<{ client: object|null, error?: string }>}
+   */
+  async #open(record) {
+    const client = this.#clientOf(record);
+    if (client) {
+      return { client };
+    }
+    const { pin, info, error } = await this.#identify(
+      { id: record.id, host: record.host, port: record.port },
+      false,
+    );
+    if (!info) {
+      return { client: null, error };
+    }
+    Object.assign(record, {
+      pin,
+      mac: normalizeMac(info.mac) ?? record.mac,
+      firmware: info.firmware ?? record.firmware,
+    });
+    return { client: this.#clientOf(record) };
   }
 
   /** Reads a plug; resolves whether it answered. */
   async read(record) {
     record.lastRead = this.now();
-    const client = this.#clientOf(record);
+    const { client } = await this.#open(record);
     if (!client) {
-      // Known from Gladys, not opened yet (no PIN found for it).
-      this.#failed(record, 'no PIN code opens it');
+      this.#failed(record, 'not opened');
       return false;
     }
     try {
@@ -563,9 +633,18 @@ export class PlugHub {
     if (this.stopped || !this.config) {
       return;
     }
+    if (this.lastSummary === null && this.discovering) {
+      // The first search is still identifying the plugs.
+      return;
+    }
     const pollMs = this.config.pollSeconds * 1000;
     const due = this.createdRecords().filter((record) => this.now() - record.lastRead >= pollMs);
-    await mapLimit(due, CONCURRENCY, (record) => this.read(record));
+    const results = await mapLimit(due, CONCURRENCY, (record) => this.read(record));
+    for (const { error } of results) {
+      if (error) {
+        this.log.debug(`Reading failed: ${error.message}`);
+      }
+    }
     if (this.config.pins.length === 0) {
       return;
     }
@@ -587,11 +666,16 @@ export class PlugHub {
 
   // --- Commands --------------------------------------------------------------
 
-  async #switch(record, on) {
-    const client = this.#clientOf(record);
+  async #opened(record) {
+    const { client, error } = await this.#open(record);
     if (!client) {
-      throw new ActionFailure(ACTION_TEXT.auth);
+      throw new ActionFailure(error === 'noPin' ? ACTION_TEXT.auth : ACTION_TEXT.unreachable);
     }
+    return client;
+  }
+
+  async #switch(record, on) {
+    const client = await this.#opened(record);
     try {
       await client.setState(on);
     } catch (err) {
@@ -608,7 +692,10 @@ export class PlugHub {
     this.#setOnline(record, true);
     // Read the power soon: the next beat of the clock.
     record.lastRead = 0;
-    await this.publish(record);
+    // The plug switched: a Gladys hiccup on publishing is not a failure.
+    await this.publish(record).catch((err) =>
+      this.log.debug(`State not published: ${err.message}`),
+    );
   }
 
   /** onSetValue: the socket. */
@@ -625,10 +712,7 @@ export class PlugHub {
   /** Scene action: invert the socket; resolves whether it is now on. */
   async toggle(externalId) {
     const record = this.resolve(externalId);
-    const client = this.#clientOf(record);
-    if (!client) {
-      throw new ActionFailure(ACTION_TEXT.auth);
-    }
+    const client = await this.#opened(record);
     let current;
     try {
       current = await client.getState();

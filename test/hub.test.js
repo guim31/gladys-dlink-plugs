@@ -146,10 +146,10 @@ test('added plugs are read on the hub clock; only changes are published', async 
   assert.equal(world.fake.lastState(featureOf(device, 'power').external_id), 120);
   assert.equal(world.fake.states.length, published + 1);
   // A normal cycle writes nothing at info level.
-  const cycle = logger.lines.filter(
-    (line) => line.level === 'info' && /read|state/i.test(line.text),
-  );
-  assert.deepEqual(cycle, []);
+  const before = logger.lines.filter((line) => line.level === 'info').length;
+  world.clock.now += POLL_MS;
+  await world.hub.tick();
+  assert.equal(logger.lines.filter((line) => line.level === 'info').length, before);
 });
 
 test('Gladys switches the socket; the power is read again on the next beat', async (t) => {
@@ -256,4 +256,40 @@ test('onPoll reads the plug, should Gladys poll it anyway', async (t) => {
   const ack = await world.fake.poll(device);
   assert.equal(ack.success, true);
   assert.equal(world.fake.lastState(featureOf(device, 'socket').external_id), 0);
+});
+
+test('a plug down when the integration starts is opened as soon as it answers', async (t) => {
+  const { world, plug, device } = await readyWorld();
+  const port = plug.port;
+  await world.stop();
+  const restarted = await createWorld({ devices: [], scan: false });
+  t.after(async () => {
+    await restarted.stop();
+    await plug.stop();
+  });
+  await restarted.fake.deviceCreated(structuredClone(device));
+  plug.requestedPort = port;
+  await plug.start();
+  plug.on = false;
+  restarted.clock.now += POLL_MS;
+  await restarted.hub.tick();
+  assert.equal(restarted.fake.lastState(featureOf(device, 'socket').external_id), 0);
+  const ack = await restarted.fake.setValue(device, featureOf(device, 'socket'), 1);
+  assert.equal(ack.success, true, ack.error);
+  assert.equal(plug.on, true);
+});
+
+test('new PIN codes saved during a search are not lost', async (t) => {
+  const plug = await fake({ pin: '999999' });
+  const world = await createWorld({
+    devices: [plug],
+    config: { language: 'en', pins: '111111' },
+  });
+  t.after(() => world.stop());
+  assert.equal(world.fake.discoveredDevices.length, 0);
+  const running = world.hub.discover({ retryPins: true });
+  await world.fake.configUpdated({ language: 'en', pins: '999999' });
+  await running;
+  assert.equal(world.fake.discoveredDevices.length, 1);
+  assert.equal(world.hub.noPin.size, 0);
 });

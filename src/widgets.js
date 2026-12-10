@@ -8,6 +8,7 @@
 
 import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
 import { WIDGET_KEY } from './hub.js';
+import { ACTION_TEXT, ActionFailure } from './texts.js';
 
 export const MAX_ROWS = 10;
 export const ALL_OFF = 'all_off';
@@ -96,9 +97,10 @@ export const WIDGETS = {
 
     async action(hub, actionKey, _params, { settings = {} } = {}) {
       if (actionKey !== ALL_OFF) {
-        return undefined;
+        throw new ActionFailure(ACTION_TEXT.failed);
       }
-      const { done, total } = await hub.allOff(selectedRecords(hub, settings));
+      // The plugs the widget shows, not more.
+      const { done, total } = await hub.allOff(selectedRecords(hub, settings).slice(0, MAX_ROWS));
       return Object.fromEntries(
         Object.entries(TEXT.turnedOff).map(([lang, render]) => [lang, render(done, total)]),
       );

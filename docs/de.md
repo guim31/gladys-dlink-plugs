@@ -126,8 +126,8 @@ Gladys auf ihrer Funktion **Ein/Aus**; eine Schwelle auf der **Leistung**
 - **„Antwortet nicht“**: Die Steckdose ist ausgesteckt, außer WLAN-Reichweite
   oder hat eine neue IP-Adresse; die Integration sucht sie alle 10 Minuten
   erneut. Eine feste Adresse im Router vermeidet das.
-- Protokolle: Setze `LOG_LEVEL=debug` für die Integration, um jede Anfrage zu
-  sehen.
+- Protokolle: Setze `LOG_LEVEL=debug` für die Integration, um die Ursache jeder
+  fehlgeschlagenen Anfrage zu sehen.
 
 ## Grenzen
 

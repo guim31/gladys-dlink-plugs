@@ -118,7 +118,7 @@ usual device condition.
 - **"Not answering"**: the plug is unplugged, out of Wi-Fi range or has a new
   IP address; the integration looks for it again every 10 minutes. A fixed
   address in the router avoids it.
-- Logs: set `LOG_LEVEL=debug` on the integration to see every request.
+- Logs: set `LOG_LEVEL=debug` on the integration to see the cause of each failed request.
 
 ## Limits
 
