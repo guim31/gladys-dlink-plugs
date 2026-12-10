@@ -1,177 +1,423 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "D-Link Wi-Fi plugs",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "D-Link Wi-Fi smart plugs (DSP-W215, DSP-W110): on/off, power and energy, on the local network.",
+    "fr": "Prises Wi-Fi D-Link (DSP-W215, DSP-W110) : marche/arrêt, puissance et énergie, en réseau local.",
+    "de": "D-Link WLAN-Steckdosen (DSP-W215, DSP-W110): Ein/Aus, Leistung und Energie, im lokalen Netz.",
+    "es": "Enchufes Wi-Fi D-Link (DSP-W215, DSP-W110): encendido, potencia y energía, en la red local."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/guim31/gladys-dlink-plugs:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-dlink-plugs/main/cover.png",
+  "categories": ["energy", "appliances"],
+  "transports": ["local"],
+  "network_discovery": [
+    {
+      "type": "mdns",
+      "service": "_dhnap._tcp"
+    }
+  ],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Connecting your D-Link plugs",
+        "fr": "Connecter vos prises D-Link",
+        "de": "Deine D-Link-Steckdosen verbinden",
+        "es": "Conectar sus enchufes D-Link"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Set up each plug on your Wi-Fi with the mydlink app first. Enter the PIN code printed under each plug: plugs on the same network as Gladys are found automatically, then add them from the Discovery tab.",
+        "fr": "Installez d'abord chaque prise sur votre Wi-Fi avec l'application mydlink. Saisissez le code PIN imprimé sous chaque prise : les prises du réseau de Gladys sont trouvées seules, ajoutez-les ensuite depuis l'onglet Découverte.",
+        "de": "Richte jede Steckdose zuerst mit der mydlink-App in deinem WLAN ein. Gib den PIN-Code ein, der unter jeder Steckdose steht: Steckdosen im Netz von Gladys werden automatisch gefunden, füge sie dann im Tab „Entdecken“ hinzu.",
+        "es": "Configure primero cada enchufe en su Wi-Fi con la aplicación mydlink. Introduzca el código PIN impreso debajo de cada enchufe: los enchufes de la red de Gladys se encuentran solos; luego añádalos desde la pestaña Descubrir."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/guim31/gladys-dlink-plugs/blob/main/docs/en.md",
+          "label": {
+            "en": "Setup guide",
+            "fr": "Guide d'installation",
+            "de": "Installationsanleitung",
+            "es": "Guía de instalación"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "pins",
+      "type": "secret",
+      "label": {
+        "en": "PIN codes of the plugs",
+        "fr": "Codes PIN des prises",
+        "de": "PIN-Codes der Steckdosen",
+        "es": "Códigos PIN de los enchufes"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "The 6-digit code printed under each plug (or on its card), separated by commas. The integration finds which code opens which plug.",
+        "fr": "Le code à 6 chiffres imprimé sous chaque prise (ou sur sa carte), séparés par des virgules. L'intégration trouve quel code ouvre quelle prise.",
+        "de": "Der 6-stellige Code unter jeder Steckdose (oder auf ihrer Karte), durch Kommas getrennt. Die Integration findet, welcher Code welche Steckdose öffnet.",
+        "es": "El código de 6 cifras impreso debajo de cada enchufe (o en su tarjeta), separados por comas. La integración encuentra qué código abre cada enchufe."
+      },
+      "placeholder": {
+        "en": "e.g. 123456, 654321",
+        "fr": "ex. 123456, 654321",
+        "de": "z. B. 123456, 654321",
+        "es": "p. ej. 123456, 654321"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "hosts",
+      "type": "string",
+      "label": {
+        "en": "IP addresses of the plugs",
+        "fr": "Adresses IP des prises",
+        "de": "IP-Adressen der Steckdosen",
+        "es": "Direcciones IP de los enchufes"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "description": {
+        "en": "Optional, separated by commas. Only needed for the plugs automatic discovery does not find.",
+        "fr": "Facultatif, séparées par des virgules. Seulement pour les prises que la découverte automatique ne trouve pas.",
+        "de": "Optional, durch Kommas getrennt. Nur für Steckdosen nötig, die die automatische Erkennung nicht findet.",
+        "es": "Opcional, separadas por comas. Solo para los enchufes que el descubrimiento automático no encuentra."
+      },
+      "placeholder": {
+        "en": "e.g. 192.168.1.40, 192.168.1.41",
+        "fr": "ex. 192.168.1.40, 192.168.1.41",
+        "de": "z. B. 192.168.1.40, 192.168.1.41",
+        "es": "p. ej. 192.168.1.40, 192.168.1.41"
+      },
       "required": false,
-      "default": "celsius",
+      "default": ""
+    },
+    {
+      "key": "poll_interval",
+      "type": "select",
+      "label": {
+        "en": "Refresh interval",
+        "fr": "Intervalle de rafraîchissement",
+        "de": "Aktualisierungsintervall",
+        "es": "Intervalo de actualización"
+      },
+      "description": {
+        "en": "How often each plug added in Gladys is read (state, power, energy, temperature).",
+        "fr": "Fréquence de lecture de chaque prise ajoutée dans Gladys (état, puissance, énergie, température).",
+        "de": "Wie oft jede in Gladys hinzugefügte Steckdose gelesen wird (Zustand, Leistung, Energie, Temperatur).",
+        "es": "Frecuencia de lectura de cada enchufe añadido en Gladys (estado, potencia, energía, temperatura)."
+      },
+      "required": false,
+      "default": "30",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "10",
+          "label": {
+            "en": "10 seconds",
+            "fr": "10 secondes",
+            "de": "10 Sekunden",
+            "es": "10 segundos"
+          }
+        },
+        {
+          "value": "30",
+          "label": {
+            "en": "30 seconds",
+            "fr": "30 secondes",
+            "de": "30 Sekunden",
+            "es": "30 segundos"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "en": "1 minute",
+            "fr": "1 minute",
+            "de": "1 Minute",
+            "es": "1 minuto"
+          }
+        },
+        {
+          "value": "120",
+          "label": {
+            "en": "2 minutes",
+            "fr": "2 minutes",
+            "de": "2 Minuten",
+            "es": "2 minutos"
+          }
+        },
+        {
+          "value": "300",
+          "label": {
+            "en": "5 minutes",
+            "fr": "5 minutes",
+            "de": "5 Minuten",
+            "es": "5 minutos"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the feature names",
+        "fr": "Langue des noms de fonctionnalités",
+        "de": "Sprache der Funktionsnamen",
+        "es": "Idioma de los nombres de funciones"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "Used for the names of the plugs' features, set when you add them.",
+        "fr": "Utilisée pour les noms des fonctionnalités des prises, fixés à leur ajout.",
+        "de": "Für die Namen der Funktionen der Steckdosen, festgelegt beim Hinzufügen.",
+        "es": "Se usa para los nombres de las funciones de los enchufes, fijados al añadirlos."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "fr",
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "search",
+      "label": {
+        "en": "Search for D-Link plugs",
+        "fr": "Rechercher les prises D-Link",
+        "de": "Nach D-Link-Steckdosen suchen",
+        "es": "Buscar enchufes D-Link"
+      },
+      "timeout_seconds": 90
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "device_offline",
+      "label": {
+        "en": "A D-Link plug stops answering",
+        "fr": "Une prise D-Link ne répond plus",
+        "de": "Eine D-Link-Steckdose antwortet nicht mehr",
+        "es": "Un enchufe D-Link deja de responder"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Two readings in a row without an answer: unplugged, power cut, Wi-Fi lost.",
+        "fr": "Deux lectures de suite sans réponse : débranchée, coupure de courant, Wi-Fi perdu.",
+        "de": "Zwei Abfragen hintereinander ohne Antwort: ausgesteckt, Stromausfall, WLAN verloren.",
+        "es": "Dos lecturas seguidas sin respuesta: desenchufado, corte de luz, Wi-Fi perdido."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "D-Link plug",
+            "fr": "Prise D-Link",
+            "de": "D-Link-Steckdose",
+            "es": "Enchufe D-Link"
+          },
+          "required": false,
+          "description": {
+            "en": "Leave empty for any D-Link plug.",
+            "fr": "Laisser vide pour n'importe quelle prise D-Link.",
+            "de": "Leer lassen für eine beliebige D-Link-Steckdose.",
+            "es": "Déjelo vacío para cualquier enchufe D-Link."
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Plug name",
+            "fr": "Nom de la prise",
+            "de": "Name der Steckdose",
+            "es": "Nombre del enchufe"
+          }
+        }
+      ]
+    },
+    {
+      "key": "device_online",
+      "label": {
+        "en": "A D-Link plug answers again",
+        "fr": "Une prise D-Link répond de nouveau",
+        "de": "Eine D-Link-Steckdose antwortet wieder",
+        "es": "Un enchufe D-Link vuelve a responder"
+      },
+      "description": {
+        "en": "The plug answers again after it stopped answering (power back, for example).",
+        "fr": "La prise répond de nouveau après une absence (retour du courant, par exemple).",
+        "de": "Die Steckdose antwortet wieder, nachdem sie nicht mehr antwortete (zum Beispiel Strom zurück).",
+        "es": "El enchufe vuelve a responder tras dejar de hacerlo (vuelta de la luz, por ejemplo)."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "D-Link plug",
+            "fr": "Prise D-Link",
+            "de": "D-Link-Steckdose",
+            "es": "Enchufe D-Link"
+          },
+          "required": false,
+          "description": {
+            "en": "Leave empty for any D-Link plug.",
+            "fr": "Laisser vide pour n'importe quelle prise D-Link.",
+            "de": "Leer lassen für eine beliebige D-Link-Steckdose.",
+            "es": "Déjelo vacío para cualquier enchufe D-Link."
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "name",
+          "type": "string",
+          "label": {
+            "en": "Plug name",
+            "fr": "Nom de la prise",
+            "de": "Name der Steckdose",
+            "es": "Nombre del enchufe"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "toggle",
+      "label": {
+        "en": "Toggle a D-Link plug",
+        "fr": "Inverser une prise D-Link",
+        "de": "D-Link-Steckdose umschalten",
+        "es": "Conmutar un enchufe D-Link"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Turns the plug off if it is on, on if it is off.",
+        "fr": "Éteint la prise si elle est allumée, l'allume si elle est éteinte.",
+        "de": "Schaltet die Steckdose aus, wenn sie an ist, und an, wenn sie aus ist.",
+        "es": "Apaga el enchufe si está encendido y lo enciende si está apagado."
+      },
+      "timeout_seconds": 20,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "D-Link plug",
+            "fr": "Prise D-Link",
+            "de": "D-Link-Steckdose",
+            "es": "Enchufe D-Link"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "on",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Plug on",
+            "fr": "Prise allumée",
+            "de": "Steckdose an",
+            "es": "Enchufe encendido"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "plugs_overview",
+      "label": {
+        "en": "D-Link plugs",
+        "fr": "Prises D-Link",
+        "de": "D-Link-Steckdosen",
+        "es": "Enchufes D-Link"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Every D-Link plug at a glance, with its power and an All off button.",
+        "fr": "Toutes les prises D-Link d'un coup d'œil, leur puissance et un bouton Tout éteindre.",
+        "de": "Alle D-Link-Steckdosen auf einen Blick, mit Leistung und einer Taste Alles aus.",
+        "es": "Todos los enchufes D-Link de un vistazo, con su potencia y un botón Apagar todo."
+      },
+      "icon": "power",
+      "settings": [
+        {
+          "key": "devices",
+          "type": "multi_select",
+          "source": "devices",
+          "label": {
+            "en": "Plugs shown",
+            "fr": "Prises affichées",
+            "de": "Angezeigte Steckdosen",
+            "es": "Enchufes mostrados"
+          },
+          "description": {
+            "en": "Leave empty to show every D-Link plug (10 at most).",
+            "fr": "Laisser vide pour afficher toutes les prises D-Link (10 au plus).",
+            "de": "Leer lassen, um alle D-Link-Steckdosen anzuzeigen (höchstens 10).",
+            "es": "Déjelo vacío para mostrar todos los enchufes D-Link (10 como máximo)."
+          },
+          "required": false
+        },
+        {
+          "key": "show_all_off",
+          "type": "boolean",
+          "label": {
+            "en": "Show the All off button",
+            "fr": "Afficher le bouton Tout éteindre",
+            "de": "Taste Alles aus anzeigen",
+            "es": "Mostrar el botón Apagar todo"
+          },
+          "required": false,
+          "default": true
+        }
+      ],
+      "action_timeout_seconds": 30
     }
   ]
 }

@@ -30,6 +30,17 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+What the integration handles:
+
+- The PIN codes of the plugs (the password of each plug's `admin` account),
+  received from Gladys as a secret setting, kept in memory only, never written
+  to `/data` nor logged. On the network they never travel in clear: the HNAP
+  login sends an HMAC-MD5 of a one-time challenge.
+- Nothing is stored in `/data`.
+- Network: plain HTTP (port 80) to the plugs of the local network only, the
+  only protocol they offer; mDNS discovery goes through the Gladys core. No
+  cloud, no Internet access.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+the plugs' firmware and the mydlink cloud.

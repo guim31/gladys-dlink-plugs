@@ -31,16 +31,21 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only (src/app.js registers the handlers)
+src/app.js                        every SDK handler, wired to the hub; used as is by the tests
+src/hub.js                        PlugHub: discovery, PIN matching, publication, clock, commands, reachability
+src/hnap/client.js                HNAP client: two-step login, HNAP_AUTH, session, one request at a time
+src/hnap/xml.js                   the little XML HNAP needs (no dependency)
+src/discovery.js                  mDNS `_dhnap._tcp` records -> addresses; mapLimit
+src/devices.js                    buildDevice / statesOf, feature names in four languages
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
+src/texts.js                      status, search report and error texts (ActionFailure)
+src/scenes.js, src/triggers.js    scene action `toggle`, triggers `device_offline` / `device_online`
+src/widgets.js                    widget `plugs_overview`
+tools/fake-hnap.mjs               fake HNAP plug (real HMAC checks), for the tests and Docker runs
 gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys (mandatory)
+test/                             node --test, against the SDK's fake Gladys and fake plugs
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -78,8 +83,8 @@ test/                             node --test, against the SDK's fake Gladys (in
   `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
   code (defaults, action, scene and widget handlers): change both sides
   together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
+- **User-facing text** is in English, French, German and Spanish: action
+  messages, manifest texts, and `docs/{en,fr,de,es}.md`, kept in sync.
 - **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
   in English. Tests never touch the network.
 
@@ -259,3 +264,37 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Prises D-Link (HNAP) — propre à ce dépôt
+
+- **Protocole** : SOAP sur `POST http://<prise>/HNAP1/`, en-tête `SOAPAction: "http://purenetworks.com/HNAP1/<Action>"`.
+  Connexion en deux temps (`Login` Action=request → Challenge, Cookie, PublicKey ; puis Action=login avec
+  `LoginPassword`), `PrivateKey = HMAC_MD5(PublicKey + PIN, Challenge)`, `LoginPassword = HMAC_MD5(PrivateKey,
+Challenge)`, hexadécimal majuscule ; chaque requête porte `Cookie: uid=<Cookie>` et `HNAP_AUTH: HMAC_MD5(PrivateKey,
+horodatage + SOAPAction) horodatage`. Utilisateur toujours `admin`. Le test `client.test.js` fige ces formules
+  contre des valeurs calculées avec Python : ne pas y toucher sans nouvelle référence.
+- **Session** : la prise l'oublie après quelques minutes sans requête et répond 403 (ou un `<…Result>ERROR`) ; le
+  client se reconnecte une fois et rejoue. pyW215 se reconnecte à chaque requête, ioBroker garde la session : on
+  fait comme ioBroker (moins de requêtes sur un serveur web minuscule), requêtes en série par prise.
+- **Modules** : 1 = prise (`GetSocketSettings`/`SetSocketSettings`, avec `<Controller>1</Controller>` comme ioBroker
+  et le mode « legacy » de pyW215), 2 = compteur (`GetCurrentPowerConsumption` en W, `GetPMWarningThreshold` →
+  `TotalConsumption` en kWh), 3 = thermomètre (`GetCurrentTemperature`, °C interne). Les capacités viennent de
+  `GetModuleSOAPActions` (ModuleID 0), repli sur le modèle (W215) si la prise ne la connaît pas.
+- **Identité** : `DeviceMacId` de `GetDeviceSettings` (fixture réelle), sinon le `mac` du TXT mDNS, sinon
+  `ip-<adresse>-<port>` (un appareil créé avec cet identifiant le garde). Ne jamais changer ce schéma.
+- **PIN** : un seul champ `secret` (`pins`), plusieurs codes. Contre le blocage d'une prise après de mauvais codes :
+  **un seul code essayé par adresse et par recherche**, puis `pinRetryMs` (30 s) avant le suivant ; l'horloge relance
+  une recherche quand un essai est dû. Le code qui a ouvert une prise est retenu par adresse MAC (RAM) et essayé en
+  premier. Les adresses qu'aucun code n'ouvre (`noPin`) ne sont réessayées que sur « Rechercher » ou un changement de
+  configuration (`generation`), toujours un code à la fois. Les essais se font sur un client jetable : un mauvais
+  code ne remplace jamais la session partagée de l'adresse.
+- **Échange d'adresses** : chaque client d'un appareil connu porte `expectedMac` ; après chaque connexion il relit
+  `DeviceMacId` et lève `moved` si une autre prise répond à l'adresse (DHCP après coupure, même PIN possible) : le
+  hub traite comme injoignable et relance une recherche (une par minute au plus). `#open` refuse aussi de lier un appareil à une autre MAC. Un client partagé est lié à la MAC de la prise qu'il a ouverte : un appareil qui attend une autre MAC reçoit son propre client (jamais la session de l'autre prise), et la recherche, sur `moved`, rouvre l'adresse avec un client neuf pour lire qui y répond (sinon deux prises qui échangent leurs adresses ne sont jamais retrouvées). Un essai de PIN en attente ne relance la recherche que si l'adresse répond encore (`waiting`).
+- **mDNS** : `_dhnap._tcp`, TXT `mac`, `model_number`, `mydlink=true` (ioBroker.mydlink). On écarte les modèles qui
+  ne commencent pas par `DSP-` (capteurs, sirènes DCH-*), et un appareil sans `GetSocketSettings`.
+- **Hors champ** : DSP-W115/W118 à micrologiciel récent (protocole WebSocket, `_dcp._tcp`) : le `Login` HNAP y répond
+  une SOAP Fault ou un 500, signalé « non pris en charge ». Anciens micrologiciels W215 1.x : puissance servie par
+  `my_cgi.cgi`, non lue.
+- **Piège du cœur** : `device-temperature-sensor` n'a pas de table de types dans le SDK ; le type est le générique
+  `decimal` (`DEVICE_FEATURE_TYPES.SENSOR.DECIMAL`), couple présent dans la table du front.

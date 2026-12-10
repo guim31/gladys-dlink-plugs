@@ -1,77 +1,90 @@
+// The dashboard widget: content within the core vocabulary and budget, names
+// given in Gladys, power of the plugs with a meter, the All off button and
+// its errors.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
-import { normalizeConfig } from '../src/config.js';
+import { addAll, allFakes, createWorld, deviceOf } from './helpers/world.js';
+import { WIDGET_KEY } from '../src/hub.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+async function readyWorld() {
+  const devices = await allFakes();
+  const world = await createWorld({ devices });
+  await addAll(world);
+  return world;
+}
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+test('the widget lists every plug with its state and power, in the user language', async (t) => {
+  const world = await readyWorld();
+  t.after(() => world.stop());
+  const [w215, w110] = world.devices;
+  // The name given in Gladys, not the plug's.
+  await world.fake.deviceUpdated({ ...deviceOf(world, w215), name: 'Lave-linge' });
+  w110.on = false;
+  world.clock.now += 60 * 1000;
+  await world.hub.tick();
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
+  const { content } = (await world.fake.widgetGet(WIDGET_KEY, { settings: {}, language: 'fr' }))
+    .data;
+  assert.deepEqual(validateWidgetContent(content), []);
+  const [status, button] = content.components;
+  assert.deepEqual(status.items, [
+    { label: 'Lave-linge', value: 'Allumée · 3,4 W', color: 'success', icon: 'zap' },
+    { label: 'D-Link plug DSP-W110', value: 'Éteinte', color: 'neutral', icon: 'power' },
+  ]);
+  assert.equal(button.label, 'Tout éteindre');
+  assert.equal(button.action.confirm, true);
 });
 
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
-    );
-  } finally {
-    simulateLanSession(true);
+test('the widget shows a chosen subset, hides the button on request, flags silent plugs', async (t) => {
+  const world = await readyWorld();
+  t.after(() => world.stop());
+  const [w215, w110] = world.devices;
+  await w215.stop();
+  for (let beat = 0; beat < 2; beat += 1) {
+    world.clock.now += 60 * 1000;
+    await world.hub.tick();
   }
+  const settings = { devices: [deviceOf(world, w215).external_id], show_all_off: false };
+  const { content } = (await world.fake.widgetGet(WIDGET_KEY, { settings, language: 'en' })).data;
+  assert.deepEqual(validateWidgetContent(content), []);
+  assert.equal(content.components.length, 1);
+  assert.deepEqual(content.components[0].items, [
+    { label: 'Living room', value: 'Not answering', color: 'danger', icon: 'wifi-off' },
+  ]);
+  assert.equal(w110.on, true);
 });
 
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
-  );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
+test('All off turns off every shown plug and says how many', async (t) => {
+  const world = await readyWorld();
+  t.after(() => world.stop());
+  const ack = await world.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(ack.success, true, ack.error);
+  assert.equal(ack.data.message.en, '2 of 2 plug(s) turned off.');
+  assert.ok(world.devices.every((plug) => plug.on === false));
+
+  await world.devices[1].stop();
+  world.devices[0].on = true;
+  const partial = await world.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(partial.data.message.de, '1 von 2 Steckdose(n) ausgeschaltet.');
 });
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
-    });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
-  }
-});
+test('All off with no plug, or none answering, fails in red', async (t) => {
+  const empty = await createWorld();
+  t.after(() => empty.stop());
+  const content = (await empty.fake.widgetGet(WIDGET_KEY, { settings: {}, language: 'es' })).data
+    .content;
+  assert.deepEqual(validateWidgetContent(content), []);
+  assert.match(content.components[0].text, /Ningún enchufe D-Link añadido/);
+  const none = await empty.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(none.success, false);
+  assert.match(none.error.fr, /Aucune prise D-Link ajoutée/);
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
-  );
-});
-
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+  const world = await readyWorld();
+  t.after(() => world.stop());
+  await Promise.all(world.devices.map((plug) => plug.stop()));
+  const ack = await world.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(ack.success, false);
+  assert.match(ack.error.en, /No plug could be switched off/);
 });

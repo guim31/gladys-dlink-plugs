@@ -1,67 +1,146 @@
-# Template de démonstration
+# Prises Wi-Fi D-Link
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Pilotez depuis Gladys les prises Wi-Fi D-Link de la gamme mydlink Home, par
+leur API locale HNAP : ni compte mydlink, ni cloud.
 
-## Ce que vous obtenez
+| Modèle   | Dans Gladys                                                                |
+| -------- | -------------------------------------------------------------------------- |
+| DSP-W215 | Interrupteur (marche/arrêt), puissance, énergie et température de la prise |
+| DSP-W110 | Interrupteur (marche/arrêt)                                                |
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Les autres prises HNAP de la famille fonctionnent de la même façon :
+l'intégration lit ce que propose chaque prise dans sa propre liste de modules.
 
-## Configuration
+> **Développée sans le matériel : vos retours sont les bienvenus.** Cette
+> intégration a été écrite d'après le protocole utilisé par Home Assistant
+> (bibliothèque pyW215) et ioBroker.mydlink, et testée contre une prise simulée
+> qui vérifie les signatures comme une vraie et répond avec les réponses
+> relevées par ces projets sur une DSP-W215. Dites-nous comment elle se comporte
+> avec la vôtre : https://github.com/guim31/gladys-dlink-plugs/issues
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+## Ce qu'il faut
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+- Gladys 5.1 ou plus récent.
+- Des prises D-Link installées sur votre Wi-Fi avec l'application mydlink
+  Home, sur le même réseau local que Gladys.
+- Le code PIN de chaque prise : 6 chiffres imprimés sous la prise (et sur la
+  carte de la boîte).
+- Les DSP-W115 et DSP-W118 à micrologiciel récent parlent un autre protocole
+  (WebSocket) : elles ne sont pas prises en charge, la recherche le signale.
 
-## Actions
+## Installation
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+1. Dans Gladys, ouvrez **Intégrations**, puis installez **D-Link Wi-Fi plugs**
+   depuis le store (ou **Installer depuis GitHub** avec
+   `https://github.com/guim31/gladys-dlink-plugs`).
+2. Dans **Codes PIN des prises**, saisissez le code PIN de chaque prise,
+   séparés par des virgules. L'intégration trouve quel code ouvre quelle
+   prise.
+3. Ouvrez l'onglet **Découverte** : les prises du réseau sont trouvées seules
+   (mDNS, relayé par Gladys). Ajoutez celles que vous voulez.
+4. Une prise n'est pas trouvée (autre sous-réseau, mDNS filtré) ? Saisissez
+   son adresse IP dans **Adresses IP des prises**, puis lancez **Rechercher les
+   prises D-Link**. Donnez-lui une adresse fixe dans votre box.
+
+Réglages :
+
+- **Codes PIN des prises** : un champ secret, jamais réaffiché. Pour ajouter
+  une prise, saisissez de nouveau tous les codes. Pour qu'aucune prise ne
+  bloque ses connexions après de mauvais codes, chaque prise reçoit un code à
+  la fois, à 30 secondes d'intervalle après un refus : avec plusieurs codes,
+  trouver toutes les prises peut prendre quelques minutes. Le code qui a
+  ouvert une prise est retenu (jusqu'au redémarrage de l'intégration) et
+  essayé en premier.
+- **Adresses IP des prises** : facultatif, séparées par des virgules ; `:port`
+  seulement si la prise n'écoute pas sur le port 80.
+- **Intervalle de rafraîchissement** : fréquence de lecture de chaque prise
+  ajoutée (10 s, 30 s, 1 min, 2 min ou 5 min ; 30 s par défaut). Home
+  Assistant les lit toutes les 2 minutes.
+- **Langue des noms de fonctionnalités** : utilisée à l'ajout d'une prise.
+
+## Les appareils dans Gladys
+
+Chaque prise ajoutée a :
+
+- **Marche/arrêt** : la prise.
+- **Puissance** (DSP-W215) : la puissance consommée en ce moment, en W.
+- **Énergie** (DSP-W215) : le compteur d'énergie de la prise, en kWh. Selon le
+  micrologiciel, le compteur peut repartir de zéro au début de la période
+  réglée dans l'application mydlink (chaque mois, par exemple).
+- **Température de la prise** (DSP-W215) : la température à l'intérieur de la
+  prise, en °C — pas celle de la pièce.
+
+Le nom de l'appareil est celui donné dans l'application mydlink ; renommez-le
+dans Gladys si vous le souhaitez. Un appui sur le bouton de la prise ou une
+programmation mydlink arrive dans Gladys à la lecture suivante. Le badge de
+chaque prise indique si elle répond (local) ou non (injoignable). Chaque prise
+est reconnue par son adresse MAC : quand son adresse IP change, l'intégration
+la retrouve par mDNS.
+
+## Widget du tableau de bord
+
+**Prises D-Link** : toutes les prises D-Link d'un coup d'œil, avec leur état,
+la puissance consommée (DSP-W215) ou « ne répond pas », et un bouton **Tout
+éteindre** (avec confirmation) pour quand vous partez ou allez vous coucher.
+
+Réglages du widget : **Prises affichées** (laisser vide pour toutes, 10 au
+plus) et **Afficher le bouton Tout éteindre**.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+### Déclencheurs
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Une prise D-Link ne répond plus** : deux lectures de suite sans réponse
+  (débranchée, coupure de courant, Wi-Fi perdu). Filtre facultatif sur la
+  prise ; la variable `name` contient son nom.
+- **Une prise D-Link répond de nouveau** : la prise est de retour après une
+  absence.
 
-## Tableau de bord
+Rien ne se déclenche pour une prise déjà injoignable au démarrage de
+l'intégration.
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+### Actions
+
+- **Inverser une prise D-Link** : l'éteint si elle est allumée, l'allume si
+  elle est éteinte, après l'avoir lue (un appui sur son bouton est pris en
+  compte). Sortie : `on`.
+
+Allumer ou éteindre une prise passe par l'action de scène habituelle de Gladys
+sur sa fonctionnalité **Marche/arrêt** ; un seuil sur la **Puissance** (un
+lave-linge qui termine) passe par la condition habituelle sur l'appareil.
+
+### Idées de scènes
+
+- Le lave-linge a fini : la **Puissance** passe sous 3 W, envoyer un message.
+- **Une prise D-Link ne répond plus** sur la prise du congélateur : envoyer un
+  message.
+- Un bouton Zigbee : **Inverser une prise D-Link** de la lampe du salon.
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- **« Aucun code PIN ne correspond »** dans le compte rendu de recherche :
+  vérifiez les codes de **Codes PIN des prises** (6 chiffres sous chaque
+  prise).
+- **Introuvable dans Découverte** : vérifiez que la prise est sur le même
+  réseau que Gladys, puis saisissez son adresse IP dans les réglages.
+- **« Non prises en charge »** : une DSP-W115 ou DSP-W118 à micrologiciel
+  récent, qui ne parle plus HNAP.
+- **« Ne répond pas »** : la prise est débranchée, hors de portée du Wi-Fi ou
+  a changé d'adresse IP ; l'intégration la recherche de nouveau toutes les 10
+  minutes. Une adresse fixe dans la box l'évite.
+- Logs : réglez `LOG_LEVEL=debug` sur l'intégration pour voir la cause de chaque requête en échec.
+
+## Limites
+
+- Réseau local seulement : le cloud mydlink n'est jamais utilisé.
+- Les prises sont lues, elles ne préviennent pas : un changement fait sur la
+  prise arrive dans Gladys à la lecture suivante.
+- Les programmations et les autres réglages restent dans l'application
+  mydlink.
+- Anciens micrologiciels de la DSP-W215 (1.x, le « legacy protocol » de Home
+  Assistant) : la puissance peut manquer ; mettez la prise à jour dans
+  l'application mydlink.
+- Développée sans le matériel (voir plus haut).
+
+D-Link et mydlink sont des marques de D-Link Corporation. Cette intégration
+n'est ni affiliée à D-Link, ni approuvée par D-Link.
