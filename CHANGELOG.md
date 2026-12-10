@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 ### Added
 
 - D-Link Wi-Fi smart plugs (DSP-W215, DSP-W110 and the other HNAP plugs),
@@ -31,3 +33,6 @@ the notes of the version's GitHub Release.
   again", scene action "Toggle a D-Link plug".
 - Interface, messages and documentation in English, French, German and
   Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-dlink-plugs/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-dlink-plugs/releases/tag/v1.0.0
