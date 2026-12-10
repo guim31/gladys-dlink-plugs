@@ -58,7 +58,7 @@ function row(hub, record, language) {
   } else if (typeof record.on === 'boolean') {
     value = pick(record.on ? TEXT.on : TEXT.off, language);
     color = record.on ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.NEUTRAL;
-    if (record.caps.power && Number.isFinite(record.power)) {
+    if (record.on && record.caps.power && Number.isFinite(record.power)) {
       value = `${value} · ${watts(record.power, language)}`;
       icon = 'zap';
     }

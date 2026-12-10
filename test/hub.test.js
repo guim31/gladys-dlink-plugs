@@ -160,6 +160,8 @@ test('Gladys switches the socket; the power is read again on the next beat', asy
   assert.equal(ack.success, true, ack.error);
   assert.equal(plug.on, false);
   assert.equal(world.fake.lastState(socket.external_id), 0);
+  // No stale watts after turning off.
+  assert.equal(world.fake.lastState(featureOf(device, 'power').external_id), 0);
   world.clock.now += 5000;
   await world.hub.tick();
   assert.equal(world.fake.lastState(featureOf(device, 'power').external_id), 0);

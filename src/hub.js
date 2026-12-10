@@ -599,6 +599,11 @@ export class PlugHub {
       throw failureOf(err);
     }
     record.on = on;
+    if (!on && record.caps.power) {
+      // Nothing flows through a socket turned off: no stale watts until the
+      // next reading.
+      record.power = 0;
+    }
     record.failures = 0;
     this.#setOnline(record, true);
     // Read the power soon: the next beat of the clock.
